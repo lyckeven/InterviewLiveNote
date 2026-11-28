@@ -2212,3 +2212,31 @@ html[data-theme="dark"] .fw-badge.bad,html[data-theme="auto"] .fw-badge.bad{colo
 .adp-item-q{font-size:12.5px; color:var(--txt); line-height:1.65; overflow-wrap:anywhere}
 .adp-item-m{font-size:11.5px; color:var(--dim); font-family:Consolas,Menlo,monospace; overflow-wrap:anywhere}
 
+/* ---------------- 自动更新（设置-关于） ---------------- */
+.upd-box {
+  margin: 10px 0 6px;
+  padding: 10px 12px;
+  border: 1px solid rgba(80, 140, 255, .28);
+  border-radius: 10px;
+  background: rgba(80, 140, 255, .06);
+}
+.upd-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.upd-name { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upd-pct { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 13px; color: #4b8bff; }
+.upd-bar { height: 8px; margin: 8px 0 6px; border-radius: 6px; background: rgba(0, 0, 0, .12); overflow: hidden; }
+.upd-bar-in { height: 100%; width: 0%; border-radius: 6px; background: linear-gradient(90deg, #4b8bff, #6fd0ff); transition: width .25s linear; }
+.upd-bar-in.done { background: linear-gradient(90deg, #2ec27e, #6ee7a8); }
+.upd-meta { font-size: 12px; opacity: .78; font-variant-numeric: tabular-nums; }
+.upd-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.upd-opts { margin: 8px 0 4px; padding: 10px 12px; border: 1px solid rgba(0, 0, 0, .1); border-radius: 10px; }
+.upd-opts-t { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+.upd-chk { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 4px 0; cursor: pointer; }
+.upd-line { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
+.upd-lab { flex: 0 0 92px; opacity: .8; }
+.upd-sel { padding: 3px 6px; border-radius: 6px; border: 1px solid rgba(0, 0, 0, .16); background: transparent; color: inherit; font-size: 13px; }
+.upd-line-tok .inp { flex: 1 1 auto; min-width: 160px; }
+.upd-out.newer { color: #3a7bff; }
+
+/* ---------------- 适配规则：在线规则包 ---------------- */
+.adp-badge.on { background: rgba(46, 194, 126, .16); color: #2ec27e; }
+.adp-badge.off { background: rgba(0, 0, 0, .08); }
