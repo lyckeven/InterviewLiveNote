@@ -4400,7 +4400,20 @@ async function openExternal(url) {
   const btn = $('#btnCheckUpdate');
   const out = $('#updOut');
   if (!btn || !out) return;
+
+  const card = $('#updBox');
+  const elName = $('#updName');
+  const elPct = $('#updPct');
+  const elBar = $('#updBarIn');
+  const elMeta = $('#updMeta');
+  const btnDl = $('#btnUpdDownload');
+  const btnIn = $('#btnUpdInstall');
+  const btnCancel = $('#btnUpdCancel');
+  const btnSkip = $('#btnUpdSkip');
+
   let busy = false;
+  let timer = null;
+  let lastInfo = null;
 
   function show(html, cls) {
     out.hidden = false;
@@ -4417,7 +4430,80 @@ async function openExternal(url) {
     return a;
   }
 
-  btn.addEventListener('click', async () => {
+  function human(n) {
+    n = Number(n) || 0;
+    const u = ['B', 'KB', 'MB', 'GB'];
+    let i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i === 0 ? n.toFixed(0) : n.toFixed(1)) + u[i];
+  }
+
+  /* -------- 进度卡 -------- */
+  function cardOn() { if (card) card.hidden = false; }
+
+  function renderDl(d) {
+    d = d || {};
+    if (!card) return;
+    cardOn();
+    const total = Number(d.total) || 0;
+    const done = Number(d.done) || 0;
+    const pct = total ? Math.min(100, 100 * done / total) : (Number(d.pct) || 0);
+    if (elName) elName.textContent = d.name || '安装包';
+    if (elPct) elPct.textContent = (d.finished ? '已完成' : pct.toFixed(1) + '%');
+    if (elBar) {
+      elBar.style.width = (d.finished ? 100 : pct) + '%';
+      elBar.className = 'upd-bar-in' + (d.finished ? ' done' : '');
+    }
+    if (elMeta) {
+      const seg = [];
+      if (total) seg.push(human(done) + ' / ' + human(total));
+      if (d.active && Number(d.speed) > 0) seg.push(human(d.speed) + '/s');
+      if (d.mirror) seg.push('通道：' + (d.mirror === 'github' ? 'GitHub 直连' : d.mirror));
+      if (d.error) seg.push('错误：' + d.error);
+      if (!seg.length) seg.push(d.active ? '正在连接…' : '等待开始…');
+      elMeta.textContent = seg.join(' · ');
+    }
+  }
+
+  function setBtns(st) {
+    const active = !!(st && st.active);
+    const finished = !!(st && st.finished && st.path);
+    if (btnDl) btnDl.hidden = active || finished;
+    if (btnCancel) btnCancel.hidden = !active;
+    if (btnIn) btnIn.hidden = !finished;
+    const has = !!(lastInfo && lastInfo.has_update);
+    if (btnSkip) btnSkip.hidden = !(has || finished);
+  }
+
+  function stopPoll() {
+    if (timer) { clearInterval(timer); timer = null; }
+  }
+
+  async function poll() {
+    try {
+      const j = await api('/api/update/progress');
+      const d = (j && j.dl) || {};
+      renderDl(d);
+      setBtns(d);
+      if (!d.active) {
+        stopPoll();
+        if (d.finished && d.path) {
+          show('更新包已下载完成，点「安装并重启」即可升级到 <b>v' + esc((lastInfo && lastInfo.latest) || '') + '</b>', 'newer');
+        } else if (d.error) {
+          show('下载失败：' + esc(d.error) + '（可换个下载通道再试）', 'bad');
+        }
+      }
+    } catch (e) { /* 轮询失败不打扰用户 */ }
+  }
+
+  function startPoll() {
+    stopPoll();
+    poll();
+    timer = setInterval(poll, 1000);
+  }
+
+  /* -------- 检查更新 -------- */
+  async function doCheck(force) {
     if (busy) return;
     busy = true;
     const old = btn.textContent;
@@ -4425,32 +4511,37 @@ async function openExternal(url) {
     btn.textContent = '检查中…';
     show('正在向 GitHub 查询最新版本…', '');
     try {
-      const r = await fetch('/api/update/check', { cache: 'no-store' });
-      const d = await r.json().catch(() => ({}));
-      if (!d || d.ok !== true) {
-        show('检查失败：' + esc((d && d.msg) || '网络不可用或接口异常'), 'bad');
-      } else if (d.has_update) {
-        const line = document.createElement('div');
-        line.innerHTML = '发现新版本 <b>v' + esc(d.latest) + '</b>（当前 v' + esc(d.current) + '）';
-        out.hidden = false;
-        out.className = 'tip upd-out newer';
-        out.innerHTML = '';
-        out.appendChild(line);
-        const go = document.createElement('div');
-        go.appendChild(document.createTextNode('下载地址：'));
-        go.appendChild(lnkGo(d.url || (PROJECT_PAGE + '/releases/latest'), '前往 GitHub Releases 下载'));
-        out.appendChild(go);
-        if (d.published_at) {
-          const t = document.createElement('div');
-          t.textContent = '发布时间：' + String(d.published_at).slice(0, 10);
-          out.appendChild(t);
-        }
+      const j = await fetch('/api/update/check' + (force ? '?force=1' : ''), { cache: 'no-store' })
+        .then((r) => r.json()).catch(() => ({}));
+      if (!j || j.ok !== true) {
+        show('检查失败：' + esc((j && j.msg) || '网络不可用或接口异常'), 'bad');
+        if (btnSkip) btnSkip.hidden = true;
       } else {
-        show('已是最新版本（当前 v' + esc(d.current) + '，GitHub 最新 v' + esc(d.latest) + '）', '');
-      }
-      if (d && d.ok === true) {
+        lastInfo = j;
+        if (j.has_update) {
+          const dl = j.download || {};
+          const seg = ['发现新版本 <b>v' + esc(j.latest) + '</b>（当前 v' + esc(j.current) + '）'];
+          if (dl.size) seg.push('安装包 ' + human(dl.size));
+          if (j.published_at) seg.push('发布于 ' + String(j.published_at).slice(0, 10));
+          show(seg.join(' · '), 'newer');
+          cardOn();
+          renderDl({ name: dl.name || ('面试点评器_v' + j.latest + '.exe'), total: dl.size || 0, done: 0 });
+          setBtns({ active: false, finished: false });
+          if (btnDl) btnDl.hidden = false;
+          if (btnSkip) btnSkip.hidden = false;
+          const first = await fetch('/api/update/progress').then((r) => r.json()).catch(() => ({}));
+          const d = (first && first.dl) || {};
+          if (d.active) startPoll();
+          else if (d.finished && d.path) { renderDl(d); setBtns(d); }
+        } else if (j.skipped) {
+          show('已跳过 v' + esc(j.latest) + '，等下一个版本再提示', '');
+          if (btnSkip) btnSkip.hidden = true;
+        } else {
+          show('已是最新版本（当前 v' + esc(j.current) + '，GitHub 最新 v' + esc(j.latest) + '）', '');
+          if (btnSkip) btnSkip.hidden = true;
+        }
         const foot = document.createElement('div');
-        foot.appendChild(lnkGo(PROJECT_PAGE, '打开项目主页'));
+        foot.appendChild(lnkGo(j.url || (PROJECT_PAGE + '/releases/latest'), '查看更新说明'));
         out.appendChild(foot);
       }
     } catch (e) {
@@ -4460,7 +4551,132 @@ async function openExternal(url) {
       btn.textContent = old;
       busy = false;
     }
+  }
+
+  btn.addEventListener('click', () => doCheck(false));
+
+  const btnNow = $('#btnUpdNow');
+  if (btnNow) btnNow.addEventListener('click', () => doCheck(true));
+
+  /* -------- 下载 / 安装 / 跳过 -------- */
+  if (btnDl) btnDl.addEventListener('click', async () => {
+    btnDl.disabled = true;
+    try {
+      const r = await api('/api/update/download', {});
+      if (r && r.state) renderDl(r.state);
+      show('已开始下载，可继续用软件，下载完再提示你安装', 'newer');
+      startPoll();
+    } catch (e) {
+      show('启动下载失败：' + esc(e.message || String(e)), 'bad');
+    } finally {
+      btnDl.disabled = false;
+    }
   });
+
+  if (btnCancel) btnCancel.addEventListener('click', async () => {
+    try { await api('/api/update/cancel', {}); } catch (e) { /* 忽略 */ }
+    poll();
+  });
+
+  if (btnIn) btnIn.addEventListener('click', async () => {
+    if (!confirm('现在安装新版本？软件会在安装完成后自动重新打开。')) return;
+    try {
+      const r = await api('/api/update/install', {});
+      show(esc(r.msg || '正在安装…') + '（软件马上会自动关闭并重启，别手动关它）', 'newer');
+      stopPoll();
+    } catch (e) {
+      show('安装失败：' + esc(e.message || String(e)), 'bad');
+    }
+  });
+
+  if (btnSkip) btnSkip.addEventListener('click', async () => {
+    const ver = (lastInfo && lastInfo.latest) || '';
+    if (!ver) return;
+    try {
+      await api('/api/update/settings', { skipped_version: ver });
+      show('已跳过 v' + esc(ver) + '，等下一个版本再提示', '');
+      if (btnSkip) btnSkip.hidden = true;
+      if (btnDl) btnDl.hidden = true;
+      if (card) card.hidden = true;
+    } catch (e) {
+      show('保存失败：' + esc(e.message || String(e)), 'bad');
+    }
+  });
+
+  /* -------- 更新设置 -------- */
+  const inpAutoCheck = $('#updAutoCheck');
+  const inpAutoDl = $('#updAutoDownload');
+  const inpAutoIn = $('#updAutoInstall');
+  const inpAutoAdp = $('#updAutoAdapt');
+  const selProxy = $('#updProxy');
+  const inpTok = $('#updToken');
+
+  async function loadSettings() {
+    try {
+      const j = await api('/api/update/settings');
+      const st = j.settings || {};
+      if (inpAutoCheck) inpAutoCheck.checked = !!st.auto_check;
+      if (inpAutoDl) inpAutoDl.checked = !!st.auto_download;
+      if (inpAutoIn) inpAutoIn.checked = !!st.auto_install;
+      if (inpAutoAdp) inpAutoAdp.checked = !!st.auto_adapt;
+      if (selProxy) selProxy.value = st.proxy || 'auto';
+      if (inpTok) {
+        inpTok.value = '';
+        inpTok.placeholder = st.has_token
+          ? ('已保存（尾号 ' + (st.token_tail || '****') + '），留空不改，输入 - 清除')
+          : '上传规则包用，仅存本机';
+      }
+    } catch (e) { /* 设置读不到不影响使用 */ }
+  }
+
+  const btnSave = $('#btnUpdSave');
+  if (btnSave) btnSave.addEventListener('click', async () => {
+    const body = {
+      auto_check: !!(inpAutoCheck && inpAutoCheck.checked),
+      auto_download: !!(inpAutoDl && inpAutoDl.checked),
+      auto_install: !!(inpAutoIn && inpAutoIn.checked),
+      auto_adapt: !!(inpAutoAdp && inpAutoAdp.checked),
+      proxy: selProxy ? selProxy.value : 'auto',
+    };
+    const tok = inpTok ? (inpTok.value || '').trim() : '';
+    if (tok) body.github_token = tok;
+    if (body.auto_install && !confirm('开启后，下载完成会直接静默安装并重启软件。确定开启？')) {
+      body.auto_install = false;
+      if (inpAutoIn) inpAutoIn.checked = false;
+    }
+    try {
+      await api('/api/update/settings', body);
+      if (inpTok) inpTok.value = '';
+      toast('更新设置已保存');
+      loadSettings();
+    } catch (e) {
+      show('保存设置失败：' + esc(e.message || String(e)), 'bad');
+    }
+  });
+
+  /* -------- 启动自检结果 -------- */
+  (async function startupHint() {
+    try {
+      const j = await api('/api/update/state');
+      const st = j.state || {};
+      const d = st.dl || {};
+      if (d.active || (d.finished && d.path)) {
+        renderDl(d);
+        setBtns(d);
+        if (d.active) startPoll();
+      }
+      const lines = [];
+      if (st.has_update && st.latest) lines.push('发现新版本 v' + st.latest);
+      if (st.downloaded) lines.push('更新包已在本机下载完成');
+      if (st.adapt) lines.push(st.adapt);
+      if (!lines.length) return;
+      const txt = lines.join('，');
+      show(esc(txt) + '（设置 → 关于 里可处理）', 'newer');
+      toast(txt);
+    } catch (e) { /* 启动自检结果读不到就算了 */ }
+  })();
+
+  loadSettings();
 })();
 
 
@@ -7200,7 +7416,39 @@ async function adpInit(force) {
   try {
     await adpLoad();
     ADP.ready = true;
+    adpRemoteCheck();
   } catch (e) { adpMsg(e.message || '适配规则读取失败', true); }
+}
+
+// 检查 GitHub 上有没有更新的规则包（失败只在徽标上提示，不弹错）
+async function adpRemoteCheck() {
+  const badge = $('#adpRemoteVer');
+  const path = $('#adpRemotePath');
+  if (!badge) return;
+  badge.textContent = '检查中…';
+  badge.className = 'adp-badge';
+  try {
+    const j = await api('/api/adapt/remote');
+    if (!j.ok) {
+      badge.textContent = '未获取到';
+      badge.className = 'adp-badge off';
+      if (path) path.textContent = j.msg || 'GitHub 上还没有可用的规则包';
+      return;
+    }
+    const local = j.local ? 'v' + j.local : '未知';
+    if (j.has_update) {
+      badge.textContent = '远端 v' + j.remote;
+      badge.className = 'adp-badge on';
+      if (path) path.textContent = '本地 ' + local + ' → GitHub v' + j.remote + '，点「在线更新」即可生效';
+    } else {
+      badge.textContent = '已是最新 v' + (j.remote || j.local || '');
+      badge.className = 'adp-badge off';
+      if (path) path.textContent = '本地 ' + local + ' 与 GitHub 一致；改了规则可以「上传到 GitHub」让其它电脑同步';
+    }
+  } catch (e) {
+    badge.textContent = '未获取到';
+    badge.className = 'adp-badge off';
+  }
 }
 
 async function adpLoad() {
@@ -7264,6 +7512,34 @@ async function adpImport(file) {
   if (btnReload) btnReload.addEventListener('click', async () => {
     try { const st = await api('/api/adapt/reload', {}); ADP.st = st; adpRenderSections(st); adpMsg('已重新加载'); toast('规则已重新加载'); }
     catch (e) { adpMsg(e.message, true); }
+  });
+
+  const btnPull = $('#btnAdpPull');
+  if (btnPull) btnPull.addEventListener('click', async () => {
+    btnPull.disabled = true;
+    adpMsg('正在从 GitHub 下载规则包…');
+    try {
+      const j = await api('/api/adapt/pull', {});
+      await adpLoad();
+      adpMsg(j.msg || '已同步 GitHub 规则包');
+      toast('适配规则已从 GitHub 更新');
+      adpRemoteCheck();
+    } catch (e) { adpMsg(e.message || '同步失败', true); }
+    finally { btnPull.disabled = false; }
+  });
+
+  const btnPub = $('#btnAdpPublish');
+  if (btnPub) btnPub.addEventListener('click', async () => {
+    if (!confirm('把当前生效的适配规则打包上传到 GitHub Release？\n其它电脑启动时会自动同步这一版。')) return;
+    btnPub.disabled = true;
+    adpMsg('正在打包并上传到 GitHub…');
+    try {
+      const j = await api('/api/adapt/publish', {});
+      adpMsg(j.msg || '上传成功');
+      toast('规则包已上传到 GitHub');
+      adpRemoteCheck();
+    } catch (e) { adpMsg(e.message || '上传失败', true); }
+    finally { btnPub.disabled = false; }
   });
 
   const btnImp = $('#btnAdpImport');
