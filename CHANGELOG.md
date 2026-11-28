@@ -243,3 +243,27 @@
 ### 验证
 - 规则包热更新实测：`GET /api/adapt/status` 初值 `version=2026.11.28, source=builtin`；导出 → 改 manifest 版本为 `2026.12.01` → `POST /api/adapt/import` 成功 → status 变为 `2026.12.01`、`has_user_pack=true`、`packs=1`；`POST /api/adapt/reset` 回到 `2026.11.28/builtin`。
 - 取题实测：对 20 份笔记/题本共抽出 597 条，其中《2026年结构化新人培训题本（题干版+出处）》抽出 42 条，出处与答题结构自动补齐；`POST /api/adapt/bank_import` 入新建题库成功。
+
+---
+
+## [2.9.0] - 2026-11-28
+
+### Added
+- **软件内自动更新（含 GitHub 加速）**：新增 `updater.py`（约 950 行），打通「检查 → 下载 → 校验 → 静默安装 → 重启」全链路。`GET /api/update/check` 读取 GitHub API 的最新 Release（`lyckeven/InterviewLiveNote`），按 `vX.Y.Z` 数值比较版本（`ver_key` / `_newer`，支持 2.10.1 > 2.8.0）；`GET /api/update/state` 返回当前状态、设置项与已下载安装包；`POST /api/update/download` 后台多线程分片下载（`total ≥ 32MB` 走 6 并发，`DL_THREADS=6`），`GET /api/update/progress` 轮询进度，`POST /api/update/cancel` 可中断；下载完成按 Release 资产的 `size` 与 `digest`（sha256）校验，校验不过不标记完成；`POST /api/update/install` 生成 `apply_update.bat`（cp936 编码，`taskkill` 关旧进程 → `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS` 静默装 → 重启新版本 → 自删脚本），随后主进程退出。
+- **GitHub 下载加速通道**：内置 `ghfast`（`https://ghfast.top/`）与 `gh-proxy`（`https://gh-proxy.com/`）两个加速前缀，另含直连。`mirror_order()` 并行实测各通道真实下载速度（各取 Range 1MB 采样，`_probe_one`），按速度降序排列，缓存 10 分钟；全部测不通时按固定优先级挨个试，直连最后兜底。设置里可选「默认自动测速 / GitHub 直连 / 加速 ghfast / 加速 gh-proxy」（`POST /api/update/settings`，落 `updater.json`）。下载失败自动换下一条通道（`_dl_worker`）。
+- **启动自动更新**：`updater.startup_worker()` 在服务启动后延迟执行（默认 12 秒，`IR_AUTOUPDATE_DELAY` 可调，`IR_NO_AUTOUPDATE` 可关闭）——先同步适配规则包，再检查新版本，命中设置项则自动后台下载、自动静默安装。设置项四项独立开关：启动时自动检查、发现新版本自动后台下载、下载完成自动静默安装（默认关）、启动时自动同步适配规则包（默认开）。已下载的安装包会跨启动记忆（`state().downloaded`），也可主动跳过某版本（`skipped_version`）。
+- **规则包从 GitHub Release 下载**：`GET /api/adapt/remote` 对比本机与远端规则包版本，`POST /api/adapt/pull` 一键拉取并立即生效（同样走加速通道，`_fetch_adapt_zip` 逐通道重试），生效来源记为 `release`。规则包发布在独立 Release（标签 `adapt-latest`，资产 `adapt_pack.zip`，`prerelease=true` 不干扰软件最新版本判定）。
+- **规则包上传到 GitHub**：`POST /api/adapt/publish` 把本机当前生效规则导出为 zip 并上传到 `adapt-latest` Release（自动创建/更新 Release、删除同名旧资产、上传新资产），一次上传后其它电脑启动即自动同步。Token 保存在本机 `updater.json`（密码框录入，接口只回 `has_token` 与尾号）。
+- **设置页「更新与规则包」面板**：`static/index.html` 的「关于」卡片下方新增更新区——版本号、检查更新按钮、进度条与速度显示、立即更新/取消、四个自动更新开关、下载通道下拉、GitHub Token 输入；`static/index.html` 的「本地适配规则」页签顶部新增「GitHub 在线规则包」块（远端版本徽标、在线更新、上传到 GitHub）；`static/app.js` 新增 `updLoad()` / `updCheck()` / `updProgressLoop()` / `updStart()` / `updInstall()` / `adpRemote()` / `adpPull()` / `adpPublish()`；`static/style.css` 补齐样式。
+
+### Changed
+- **测速探针修正**：`_probe_url()` 原先用「当前版本」的安装包地址做测速，当前版本尚未发布时该地址 404，导致所有加速通道测速失败、只剩直连。改为优先使用最近一次 `check()` 拿到的最新安装包地址（`_PROBE_SRC`），并让测速全部失败时回退为「全部加速通道 + 直连」逐个尝试，不再退化为只有直连。
+- **版本**：`server.py`、`launcher.py` 的 `APP_VERSION="2.9.0"`；`static/index.html` 三处版本标识升至 v2.9.0；`_packaging/version_info.txt` filevers/prodvers=(2,9,0,0)、FileVersion='2.9.0.0'、ProductVersion='2.9.0'；`_packaging/setup.iss` MyAppVersion "2.9.0"、OutputBaseFilename=面试点评器_安装程序_v2.9.0、VersionInfoVersion=2.9.0.0。
+
+### 验证
+- 版本比较与检查：`ver_key("v2.8.0")=(2,8,0)`、`ver_key("2.10.1")=(2,10,1)`；`APP_VERSION=2.6.0` 时 `check(force=True)` 返回 `ok=true`、`latest=2.8.0`、`has_update=true`；`APP_VERSION=2.9.0` 时返回 `has_update=false`。
+- 通道测速与下载：直连 `github`、`ghfast`、`gh-proxy` 三条通道均返回 206；实测 `gh-proxy` 通道 150 秒下完 318,385,779 字节安装包（约 1.25–5.62 MB/s），`verified=true`；`cancel()` 后 1 秒内 `active=false`、`error="已取消下载"`，`.part` 残片被清理。
+- 规则包上传 / 下载闭环：`adapt_publish()` 上传 135,451 字节规则包成功（`releases/tag/adapt-latest`）；`adapt_remote()` 经 `gh-proxy` 通道 4.1 秒取回远端包，远端与本地均为 `2026.11.28`；`adapt_pull()` 导入生效，`status()` 的 `source` 由 `builtin` 变为 `release`，7 个分节条数（12/12/161/6/14/5/55）全部正确。
+- 源码态接口联调：`IR_PORT=7793`、`IR_DATA_DIR=testdata2`、`IR_AUTOUPDATE_DELAY=3` 起服务，`/api/appinfo`、`/api/update/check?force=1`、`/api/update/state`、`/api/update/settings`（POST 回读一致）、`/api/update/progress`、`/api/update/install`（未下载时明确提示）、`/api/adapt/remote`、`/api/adapt/pull` 全部 200 且字段正确；未在 `frozen=false` 环境下尝试真实静默安装。
+- 前端：真实浏览器打开设置页，关于卡片版本 v2.9.0、检查更新按钮约 4.1 秒返回「已是最新版本（当前 v2.9.0，GitHub 最新 v2.9.0）」、四个开关与通道下拉可用、本地适配规则页签的「GitHub 在线规则包」块与「在线更新 / 上传到 GitHub」按钮布局无重叠。
+- 安装版静默安装回归：`InterviewLiveNote_Setup_v2.8.0.exe /VERYSILENT /DIR=...` 耗时 18 秒、退出码 0，可正常启动并监听 7788/7789。
