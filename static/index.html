@@ -11,7 +11,7 @@
 <div class="apptitlebar" id="appTitleBar">
   <span class="atb-logo" aria-hidden="true">面</span>
   <span class="atb-name">面试点评器</span>
-  <span class="atb-sub">v2.8.0 · 慕夕制作</span>
+  <span class="atb-sub">v2.9.0 · 慕夕制作</span>
   <span class="atb-drag" id="atbDrag" title="按住拖动窗口，双击最大化/还原"></span>
   <span class="atb-btns">
     <button class="atb-btn" id="btnWinMin" title="最小化" aria-label="最小化"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
@@ -35,7 +35,7 @@
 <header class="topbar">
   <div class="brand">
     <span class="dot" id="statusDot"></span>
-    <span class="title">面试点评器</span><span class="ver">v2.8.0 · 慕夕制作</span>
+    <span class="title">面试点评器</span><span class="ver">v2.9.0 · 慕夕制作</span>
     <span class="state" id="stateText">待机</span>
   </div>
 
@@ -535,13 +535,54 @@
       <p class="tip" id="logSizeTip"></p>
       <div class="divider">关于</div>
       <div class="about" id="aboutBox">
-        <div><b>面试点评器</b> v2.8.0</div>
+        <div><b>面试点评器</b> v2.9.0</div>
         <div>作者：<b>慕夕制作</b></div>
         <div class="about-row">
           <span>项目地址：<a href="#" class="lnk" id="linkProject" title="在浏览器中打开项目主页">github.com/lyckeven/InterviewLiveNote</a></span>
           <button id="btnCheckUpdate" class="btn ghost" type="button" title="查询 GitHub 最新 Release">检查更新</button>
         </div>
         <div class="tip upd-out" id="updOut" hidden></div>
+
+        <div class="upd-box" id="updBox" hidden>
+          <div class="upd-head">
+            <span class="upd-name" id="updName">安装包</span>
+            <span class="upd-pct" id="updPct">0%</span>
+          </div>
+          <div class="upd-bar"><div class="upd-bar-in" id="updBarIn"></div></div>
+          <div class="upd-meta" id="updMeta">等待开始…</div>
+          <div class="upd-acts">
+            <button id="btnUpdDownload" class="btn primary" type="button" title="在软件内下载安装包，自动挑选最快的加速通道">下载更新包</button>
+            <button id="btnUpdInstall" class="btn primary" type="button" hidden title="静默安装新版本，完成后自动重开软件">安装并重启</button>
+            <button id="btnUpdCancel" class="btn ghost" type="button" hidden title="中断当前下载">取消下载</button>
+            <button id="btnUpdSkip" class="btn ghost" type="button" hidden title="这个版本不再提示，等下一版">跳过此版本</button>
+          </div>
+        </div>
+
+        <div class="upd-opts" id="updOpts">
+          <div class="upd-opts-t">自动更新</div>
+          <label class="upd-chk"><input type="checkbox" id="updAutoCheck" /> 启动时自动检查新版本</label>
+          <label class="upd-chk"><input type="checkbox" id="updAutoDownload" /> 发现新版本后自动后台下载更新包</label>
+          <label class="upd-chk"><input type="checkbox" id="updAutoInstall" /> 下载完成后自动静默安装（会重启软件）</label>
+          <label class="upd-chk"><input type="checkbox" id="updAutoAdapt" /> 启动时自动同步适配规则包</label>
+          <div class="upd-line">
+            <span class="upd-lab">下载通道</span>
+            <select id="updProxy" class="upd-sel" title="默认自动测速：GitHub 慢时自动走加速镜像">
+              <option value="auto">自动测速（推荐）</option>
+              <option value="github">GitHub 直连</option>
+              <option value="ghfast">加速 ghfast</option>
+              <option value="gh-proxy">加速 gh-proxy</option>
+            </select>
+          </div>
+          <div class="upd-line upd-line-tok">
+            <span class="upd-lab">GitHub Token</span>
+            <input id="updToken" class="inp" type="password" autocomplete="off" placeholder="上传规则包用，仅存本机；留空不改，输入 - 清除" />
+          </div>
+          <div class="upd-acts">
+            <button id="btnUpdSave" class="btn ghost" type="button" title="保存上面的自动更新设置">保存设置</button>
+            <button id="btnUpdNow" class="btn ghost" type="button" title="重新测速并检查新版本">立即检查</button>
+          </div>
+        </div>
+
         <div class="tip" id="aboutData">数据目录：--</div>
         <div class="oss-entry">
           <span class="tip">本软件使用 26 个第三方开源组件，遵循各自许可证分发。</span>
@@ -620,6 +661,17 @@
       </div>
       <p class="tip">题目识别规则、答题框架、点评方式、文字处理词表都收在这一版规则里。以后只导入新的规则包就能生效，不需要重新安装软件。</p>
 
+      <div class="divider">GitHub 在线更新</div>
+      <div class="set-row">
+        <div class="set-row-main">
+          <div class="set-row-title">GitHub 在线规则包 <span class="adp-badge" id="adpRemoteVer">未检查</span></div>
+          <div class="set-row-path" id="adpRemotePath">从 Release 拉取规则包即可生效；也能把本机规则打包上传，其它电脑启动后自动同步</div>
+        </div>
+        <button id="btnAdpPull" class="btn primary" type="button" title="从 GitHub 下载最新规则包并立即生效">在线更新</button>
+        <button id="btnAdpPublish" class="btn ghost" type="button" title="把当前生效规则打包上传到 GitHub Release（需在关于页填 Token）">上传到 GitHub</button>
+      </div>
+      <p class="tip" id="adpMsg"></p>
+
       <div class="divider">规则分节</div>
       <div class="adp-secs" id="adpSections"><div class="tip">加载中…</div></div>
 
@@ -634,7 +686,7 @@
         <button id="btnAdpReset" class="btn ghost" type="button" title="丢弃用户导入的规则，回到随包内置版本">恢复内置</button>
       </div>
       <input type="file" id="adpFile" accept=".zip,.json" hidden />
-      <p class="tip" id="adpMsg"></p>
+
 
       <div class="divider">从笔记里提取题目</div>
       <textarea id="adpText" class="inp ta mono" rows="6" placeholder="把课堂笔记 / 题本 / 逐字稿粘进来，按当前适配规则抽出题干、出处、题型与答题结构"></textarea>
