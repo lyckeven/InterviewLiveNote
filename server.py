@@ -29,7 +29,7 @@ import requests
 
 APP_NAME = "面试点评器"
 APP_AUTHOR = "慕夕制作"
-APP_VERSION = "2.8.0"
+APP_VERSION = "2.9.0"
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 
 # ---- 项目地址与更新检查（设置 → 关于 → 检查更新）----
@@ -81,6 +81,7 @@ import cert_util                          # noqa: E402  (手机端 HTTPS 自签�
 import log_util                            # noqa: E402  (统一日志：文件+控制台)
 import firewall_util                       # noqa: E402  (防火墙一键放行：手机端接入)
 import adapt_rules                        # noqa: E402  (本地功能适配规则：题目识别/框架/点评/文字处理，可热更新)
+import updater                             # noqa: E402  (自动更新：检查/加速下载/静默安装/规则包在线同步)
 from log_util import get_logger            # noqa: E402
 
 # 模块级 logger：所有后端日志写 %LOCALAPPDATA%\InterviewReviewer\logs\app-YYYYMMDD.log
@@ -103,6 +104,15 @@ try:
     _adapt_info = adapt_rules.boot() or {}
 except Exception as _e:                     # 规则包坏了也不能拦住软件启动
     log.warning("适配规则初始化失败：%s", _e)
+
+# 自动更新：数据目录下的 updates/ 存安装包，updater.json 存更新设置
+_upd_info = {}
+try:
+    _upd_info = updater.init(DATA, APP_VERSION,
+                            exe_path=(sys.executable if IS_FROZEN else ""),
+                            logger=log) or {}
+except Exception as _e:
+    log.warning("自动更新模块初始化失败：%s", _e)
 
 CFG_PATH = os.path.join(DATA, "config.json")
 SESSION_PATH = os.path.join(DATA, "session_current.json")
@@ -6599,49 +6609,98 @@ def _ver_key(v):
 
 @app.route("/api/update/check")
 def api_update_check():
-    """查询 GitHub 最新 Release，与本地 APP_VERSION 比较。
+    """检查新版本：列出仓库全部 Release，按版本号取最高的一版与本地比对。
 
+    返回里带上安装包直链 + 各加速镜像地址，前端可直接发起软件内下载。
     约定：网络异常、限流、仓库无 Release 等情况一律返回 ok=false + msg，
     前端只做提示，不影响软件其它功能。
     """
-    cur = APP_VERSION
-    headers = {
-        "User-Agent": "%s/%s" % (GITHUB_REPO, cur),
-        "Accept": "application/vnd.github+json",
-    }
+    force = str(request.args.get("force") or "").lower() in ("1", "true", "yes")
     try:
-        r = requests.get(GITHUB_API + "/releases/latest", headers=headers, timeout=UPDATE_TIMEOUT)
-    except requests.exceptions.Timeout:
-        return jsonify({"ok": False, "current": cur, "msg": "连接 GitHub 超时（%d 秒），请稍后重试" % UPDATE_TIMEOUT})
+        return jsonify(updater.check(force=force))
     except Exception as e:
-        return jsonify({"ok": False, "current": cur, "msg": "网络不可用：%s" % e})
-    try:
-        if r.status_code == 404:
-            return jsonify({"ok": False, "current": cur, "msg": "该仓库暂无 Release 记录"})
-        if r.status_code in (403, 429):
-            return jsonify({"ok": False, "current": cur, "msg": "GitHub 接口访问受限（限流），请稍后再试"})
-        if r.status_code != 200:
-            return jsonify({"ok": False, "current": cur, "msg": "GitHub 返回状态码 %s" % r.status_code})
-        d = r.json() or {}
-    except Exception as e:
-        return jsonify({"ok": False, "current": cur, "msg": "解析 GitHub 返回失败：%s" % e})
+        log.warning("检查更新失败：%s", e)
+        return jsonify({"ok": False, "current": APP_VERSION, "msg": "检查更新异常：%s" % e})
 
-    latest = str(d.get("tag_name") or d.get("name") or "").strip().lstrip("vV")
-    if not latest:
-        return jsonify({"ok": False, "current": cur, "msg": "未能从 GitHub 返回中读取版本号"})
-    notes = str(d.get("body") or "").strip()
-    if len(notes) > 600:
-        notes = notes[:600] + "…"
-    return jsonify({
-        "ok": True,
-        "current": cur,
-        "latest": latest,
-        "has_update": bool(_ver_key(latest) > _ver_key(cur)),
-        "url": str(d.get("html_url") or (PROJECT_URL + "/releases/latest")),
-        "published_at": str(d.get("published_at") or ""),
-        "name": str(d.get("name") or ""),
-        "notes": notes,
-    })
+
+@app.route("/api/update/state")
+def api_update_state():
+    """启动自检结果 + 当前下载进度（前端打开设置页/页面加载时读一次）"""
+    return jsonify({"ok": True, "state": updater.state(), "settings": updater.public_settings()})
+
+
+@app.route("/api/update/settings", methods=["GET", "POST"])
+def api_update_settings():
+    """更新设置：启动自动检查/自动下载/自动安装/规则包自动同步/加速通道/Token"""
+    if request.method == "GET":
+        return jsonify({"ok": True, "settings": updater.public_settings()})
+    body = request.get_json(force=True, silent=True) or {}
+    try:
+        return jsonify({"ok": True, "settings": updater.save_settings(body)})
+    except Exception as e:
+        return jsonify({"ok": False, "msg": "保存更新设置失败：%s" % e}), 500
+
+
+@app.route("/api/update/download", methods=["POST"])
+def api_update_download():
+    """在软件内下载最新安装包（多镜像自动切换，进度见 /api/update/progress）"""
+    body = request.get_json(force=True, silent=True) or {}
+    try:
+        r = updater.start_download(force=bool(body.get("force")))
+    except Exception as e:
+        return jsonify({"ok": False, "msg": "启动下载失败：%s" % e}), 500
+    return jsonify(r)
+
+
+@app.route("/api/update/progress")
+def api_update_progress():
+    """下载进度（前端 1 秒轮询）"""
+    return jsonify({"ok": True, "dl": updater.state().get("dl")})
+
+
+@app.route("/api/update/cancel", methods=["POST"])
+def api_update_cancel():
+    return jsonify(updater.cancel_download())
+
+
+@app.route("/api/update/install", methods=["POST"])
+def api_update_install():
+    """静默安装已下载的安装包，随后软件自动重启"""
+    try:
+        r = updater.install()
+    except Exception as e:
+        return jsonify({"ok": False, "msg": "启动安装失败：%s" % e}), 500
+    return jsonify(r)
+
+
+@app.route("/api/adapt/remote")
+def api_adapt_remote():
+    """检查 GitHub Release 上的适配规则包版本"""
+    try:
+        return jsonify(updater.adapt_remote(force=True))
+    except Exception as e:
+        return jsonify({"ok": False, "msg": "检查远端规则包失败：%s" % e}), 500
+
+
+@app.route("/api/adapt/pull", methods=["POST"])
+def api_adapt_pull():
+    """从 GitHub Release 下载规则包并立即生效"""
+    try:
+        r = updater.adapt_pull()
+    except Exception as e:
+        return jsonify({"ok": False, "msg": "同步远端规则包失败：%s" % e}), 500
+    return jsonify(r)
+
+
+@app.route("/api/adapt/publish", methods=["POST"])
+def api_adapt_publish():
+    """把当前生效规则打包上传到 GitHub Release（需在更新设置里配置 Token）"""
+    body = request.get_json(force=True, silent=True) or {}
+    try:
+        r = updater.adapt_publish(notes=body.get("notes") or "")
+    except Exception as e:
+        return jsonify({"ok": False, "msg": "上传规则包失败：%s" % e}), 500
+    return jsonify(r)
 
 
 @app.route("/api/open/url", methods=["POST"])
@@ -8321,6 +8380,15 @@ def bootstrap():
         return True, "识别模型已加载"
     except Exception as e:
         return False, "模型预加载失败: %s" % e
+
+
+# 启动自检：软件起来后延迟在后台跑一次「规则包同步 + 版本检查 + 自动下载」
+# 只做检查与下载，安装始终由用户点确认（设置里可显式打开 auto_install）
+try:
+    if str(os.environ.get("IR_NO_AUTOUPDATE", "")).strip() not in ("1", "true", "yes"):
+        updater.startup_worker(delay=int(os.environ.get("IR_AUTOUPDATE_DELAY", "12") or 12))
+except Exception as _e:
+    log.warning("启动自动更新线程失败：%s", _e)
 
 
 if __name__ == "__main__":
