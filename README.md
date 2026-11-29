@@ -1,15 +1,4 @@
----
-AIGC:
-    Label: "1"
-    ContentProducer: 001191440300708461136T1XGW3
-    ProduceID: 085864f8e2380e58c14cbcb129ac0e68_e59e6c73eb5b11f1aa8b525400dc9a98
-    ReservedCode1: eZkBMp9+H1d2fGdrwxoL1+byP0k0V8b3BW27Xr3Gw8jlgSJbc/p/wFFwqO1A9veYoX9dA+IglF4TYuWCnhAyy2wIijZ0ygc6yWjMcJdS1UMKz5mvjm9Gina8kYgFunU3QPYelHzhDKnPR3pQkVzhytRgfGlr2D3q/v7BUNSxR14STY0iJTIBTpTJav4=
-    ContentPropagator: 001191440300708461136T1XGW3
-    PropagateID: 085864f8e2380e58c14cbcb129ac0e68_e59e6c73eb5b11f1aa8b525400dc9a98
-    ReservedCode2: eZkBMp9+H1d2fGdrwxoL1+byP0k0V8b3BW27Xr3Gw8jlgSJbc/p/wFFwqO1A9veYoX9dA+IglF4TYuWCnhAyy2wIijZ0ygc6yWjMcJdS1UMKz5mvjm9Gina8kYgFunU3QPYelHzhDKnPR3pQkVzhytRgfGlr2D3q/v7BUNSxR14STY0iJTIBTpTJav4=
----
-
-﻿# 面试点评器（InterviewLiveNote）
+# 面试点评器（InterviewLiveNote）
 
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](#许可证与第三方组件)
 [![Release](https://img.shields.io/github/v/release/lyckeven/InterviewLiveNote)](https://github.com/lyckeven/InterviewLiveNote/releases)
@@ -251,5 +240,3 @@ python tools\publish_adapt.py              :: 把 adapt\ 打成规则包，发�
 ## 致谢
 
 感谢 FunASR、sherpa-onnx、pywebview 等开源项目，以及所有试用并反馈问题的同行。软件为本地面试练习工具，点评结果仅供参考，不构成任何评价结论。
-
-*（内容由AI生成，仅供参考）*
